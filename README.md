@@ -75,9 +75,10 @@ cargo build --release
 ./install.sh
 ```
 
-构建 RPM：
+构建 RPM（需要 `rpm-build` 和 `patchelf`）：
 
 ```bash
+sudo dnf install rpm-build patchelf
 ./packaging/build-rpm.sh
 ```
 
