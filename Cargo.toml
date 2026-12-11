@@ -1,0 +1,18 @@
+[package]
+name = "dsh-desktop"
+version = "0.1.1"
+edition = "2024"
+description = "DeepSeek Harness Desktop for Linux: official Web UI in a Rust + WebKitGTK shell"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+gio = "0.18"
+glib = "0.18"
+gtk = "0.18"
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 4

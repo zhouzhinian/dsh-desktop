@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=DeepSeek Harness
+Name[zh_CN]=DeepSeek Harness
+Comment=DeepSeek Harness Desktop for Linux (official Web UI in Rust + WebKitGTK)
+Comment[zh_CN]=DeepSeek Harness Linux 桌面版（Rust + WebKitGTK 运行官方 Web UI）
+Exec=@EXEC@
+Icon=dsh-desktop
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true
+StartupWMClass=dsh-desktop
