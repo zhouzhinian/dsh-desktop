@@ -3,3 +3,4 @@
 /docs/*.png
 /docs/*.webp
 *.log
+/rpmbuild

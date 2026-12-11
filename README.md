@@ -58,11 +58,27 @@ sudo dnf install webkit2gtk4.1-devel gtk3-devel pkgconf-pkg-config \
 
 Rust 使用 stable。
 
+## Fedora 安装包
+
+Release 页面提供 Fedora 45 的 RPM：
+
+```bash
+sudo dnf install ./dsh-desktop-0.1.1-1.fc45.x86_64.rpm
+```
+
+RPM 会安装 `/usr/bin/dsh-desktop`、桌面菜单项和图标；运行时仍需要本机已安装 `dsh`（npm/npx 方式）。
+
 ## 构建
 
 ```bash
 cargo build --release
 ./install.sh
+```
+
+构建 RPM：
+
+```bash
+./packaging/build-rpm.sh
 ```
 
 或者直接运行：

@@ -7,6 +7,6 @@ Comment[zh_CN]=DeepSeek Harness Linux 桌面版（Rust + WebKitGTK 运行官方 
 Exec=@EXEC@
 Icon=dsh-desktop
 Terminal=false
-Categories=Development;Utility;
+Categories=Utility;
 StartupNotify=true
 StartupWMClass=dsh-desktop
