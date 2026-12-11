@@ -24,7 +24,11 @@ use std::{
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use gtk::prelude::*;
-use gtk::{Application, ApplicationWindow, DialogFlags, MessageDialog, MessageType};
+use gtk::{
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, DialogFlags, EventBox, Label,
+    MessageDialog, MessageType, Orientation, Overlay, ReliefStyle, Revealer,
+    RevealerTransitionType,
+};
 use webkit2gtk::{
     NavigationPolicyDecision, NavigationPolicyDecisionExt, PermissionRequestExt, PolicyDecisionExt,
     PolicyDecisionType, SettingsExt, URIRequestExt, WebView, WebViewExt,
@@ -60,7 +64,10 @@ fn main() {
     // Keep the server alive exactly as long as the window.
     let server = Rc::new(RefCell::new(Some(child)));
     let server_for_run = server.clone();
-    let app = Application::builder().application_id(APP_ID).build();
+    let app = Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
     app.connect_activate(move |app| {
         let window = ApplicationWindow::builder()
             .application(app)
@@ -72,11 +79,52 @@ fn main() {
         // Borderless: the official Web UI provides the entire surface.
         window.set_decorated(false);
 
+        install_titlebar_css();
+
         let view = WebView::new();
         configure_webview(&view);
         view.load_uri(&url);
-        window.add(&view);
+
+        let overlay = Overlay::new();
+        overlay.add(&view);
+
+        // Hidden-by-default titlebar: the official UI owns the whole surface,
+        // and moving the pointer to the top edge reveals native window
+        // controls (and a drag handle) without taking layout space.
+        let titlebar = build_titlebar(&window);
+        let revealer = Revealer::new();
+        revealer.set_transition_type(RevealerTransitionType::SlideDown);
+        revealer.set_transition_duration(160);
+        revealer.set_halign(Align::Fill);
+        revealer.set_valign(Align::Start);
+        revealer.add(&titlebar);
+        overlay.add_overlay(&revealer);
+
+        let edge = EventBox::new();
+        edge.set_size_request(-1, 4);
+        edge.set_halign(Align::Fill);
+        edge.set_valign(Align::Start);
+        edge.set_above_child(true);
+        overlay.add_overlay(&edge);
+
+        {
+            let revealer = revealer.clone();
+            edge.connect_enter_notify_event(move |_, _| {
+                revealer.set_reveal_child(true);
+                glib::Propagation::Proceed
+            });
+        }
+        {
+            let revealer = revealer.clone();
+            titlebar.connect_leave_notify_event(move |_, _| {
+                revealer.set_reveal_child(false);
+                glib::Propagation::Proceed
+            });
+        }
+
+        window.add(&overlay);
         window.show_all();
+        revealer.set_reveal_child(false);
         view.grab_focus();
 
         let server = server.clone();
@@ -95,6 +143,115 @@ fn main() {
         let _ = child.wait();
     }
     std::process::exit(code.value());
+}
+
+fn build_titlebar(window: &ApplicationWindow) -> EventBox {
+    let bar = EventBox::new();
+    bar.set_widget_name("dsh-titlebar");
+    bar.set_size_request(-1, 36);
+    bar.set_visible_window(true);
+
+    let row = GtkBox::new(Orientation::Horizontal, 4);
+    row.set_margin_start(10);
+    row.set_margin_end(6);
+    row.set_margin_top(3);
+    row.set_margin_bottom(3);
+
+    let title = Label::new(Some("DeepSeek Harness"));
+    title.set_xalign(0.0);
+    title.set_hexpand(true);
+    row.pack_start(&title, true, true, 0);
+
+    let minimize = Button::with_label("–");
+    minimize.set_relief(ReliefStyle::None);
+    minimize.set_tooltip_text(Some("最小化"));
+    let maximize = Button::with_label("□");
+    maximize.set_relief(ReliefStyle::None);
+    maximize.set_tooltip_text(Some("最大化"));
+    let close = Button::with_label("×");
+    close.set_relief(ReliefStyle::None);
+    close.set_widget_name("dsh-close");
+    close.set_tooltip_text(Some("关闭"));
+
+    row.pack_end(&close, false, false, 0);
+    row.pack_end(&maximize, false, false, 0);
+    row.pack_end(&minimize, false, false, 0);
+    bar.add(&row);
+
+    {
+        let window = window.clone();
+        minimize.connect_clicked(move |_| window.iconify());
+    }
+    {
+        let window = window.clone();
+        maximize.connect_clicked(move |_| {
+            if window.is_maximized() {
+                window.unmaximize();
+            } else {
+                window.maximize();
+            }
+        });
+    }
+    {
+        let window = window.clone();
+        close.connect_clicked(move |_| window.close());
+    }
+    {
+        let window = window.clone();
+        bar.connect_button_press_event(move |_, event| {
+            if event.button() == 1 {
+                let (x, y) = event.root();
+                window.begin_move_drag(1, x as i32, y as i32, event.time());
+            }
+            glib::Propagation::Proceed
+        });
+    }
+
+    bar.show_all();
+    bar
+}
+
+fn install_titlebar_css() {
+    let provider = gtk::CssProvider::new();
+    let _ = provider.load_from_data(
+        br#"
+        #dsh-titlebar {
+            background-color: rgba(27, 27, 28, 0.96);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        #dsh-titlebar label {
+            color: #f9fafb;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        #dsh-titlebar button {
+            background: transparent;
+            background-image: none;
+            border: none;
+            box-shadow: none;
+            color: #cfd3d6;
+            min-width: 28px;
+            min-height: 28px;
+            padding: 0;
+            font-size: 15px;
+        }
+        #dsh-titlebar button:hover {
+            background-color: rgba(255, 255, 255, 0.10);
+            border-radius: 6px;
+        }
+        #dsh-titlebar button#dsh-close:hover {
+            background-color: #e5484d;
+            color: #ffffff;
+        }
+        "#,
+    );
+    if let Some(screen) = gtk::gdk::Screen::default() {
+        gtk::StyleContext::add_provider_for_screen(
+            &screen,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
 }
 
 #[allow(deprecated)]

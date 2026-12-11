@@ -2,7 +2,7 @@
 %global _hardened_build 1
 
 Name:           dsh-desktop
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        DeepSeek Harness desktop client for Linux
 License:        MIT

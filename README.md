@@ -9,7 +9,7 @@
 ```text
 ┌───────────────────────────────┐
 │ dsh-desktop (Rust)            │
-│  ├─ 无边框 GTK3 窗口          │
+│  ├─ 无边框 + 自动隐藏标题栏   │
 │  └─ WebKitGTK 4.1 WebView     │
 └──────────────┬────────────────┘
                │ 加载带 token 的 loopback URL
@@ -63,7 +63,7 @@ Rust 使用 stable。
 Release 页面提供 Fedora 45 的 RPM：
 
 ```bash
-sudo dnf install ./dsh-desktop-0.1.1-1.fc45.x86_64.rpm
+sudo dnf install ./dsh-desktop-0.1.2-1.fc45.x86_64.rpm
 ```
 
 RPM 会安装 `/usr/bin/dsh-desktop`、桌面菜单项和图标；运行时仍需要本机已安装 `dsh`（npm/npx 方式）。
@@ -101,7 +101,7 @@ sudo dnf install rpm-build patchelf
 
 ## 与官方 Electron Desktop 的差异
 
-官方 Desktop 的 Electron preload 提供了一些原生桥接（自动更新、托盘、原生菜单、`__DSH_HOST_PATHS__` 路径能力等）。这个版本用 WebKit 运行同一套官方 Web UI，核心界面和功能完整，但没有 Electron 专属桥接，也不包含自动更新器。窗口无标题栏，官方 Web UI 直接铺满整个窗口；移动/缩放/关闭使用 niri 的窗口快捷键。
+官方 Desktop 的 Electron preload 提供了一些原生桥接（自动更新、托盘、原生菜单、`__DSH_HOST_PATHS__` 路径能力等）。这个版本用 WebKit 运行同一套官方 Web UI，核心界面和功能完整，但没有 Electron 专属桥接，也不包含自动更新器。窗口默认无标题栏，官方 Web UI 直接铺满整个窗口；把鼠标移到窗口最顶部会滑出自动隐藏的标题栏（含最小化/最大化/关闭和拖动区域），移开即隐藏。
 
 ## 为什么不是 GPUI
 
