@@ -100,24 +100,29 @@ fn main() {
         revealer.add(&titlebar);
         overlay.add_overlay(&revealer);
 
-        let edge = EventBox::new();
-        edge.set_size_request(-1, 4);
-        edge.set_halign(Align::Fill);
-        edge.set_valign(Align::Start);
-        edge.set_above_child(true);
-        overlay.add_overlay(&edge);
-
+        // Reveal the auto-hidden titlebar when the pointer reaches the top edge.
+        // Watching motion on the WebView avoids placing an overlay strip above
+        // the web content that would swallow clicks in the top few pixels.
+        view.add_events(gtk::gdk::EventMask::POINTER_MOTION_MASK);
         {
             let revealer = revealer.clone();
-            edge.connect_enter_notify_event(move |_, _| {
-                revealer.set_reveal_child(true);
+            view.connect_motion_notify_event(move |_, event| {
+                let (_, y) = event.position();
+                if y <= 4.0 {
+                    revealer.set_reveal_child(true);
+                }
                 glib::Propagation::Proceed
             });
         }
         {
             let revealer = revealer.clone();
-            titlebar.connect_leave_notify_event(move |_, _| {
-                revealer.set_reveal_child(false);
+            titlebar.connect_leave_notify_event(move |_, event| {
+                // Crossing into a child widget (e.g. a titlebar button) also
+                // emits LEAVE on the titlebar window with detail INFERIOR;
+                // only hide when the pointer really left the titlebar.
+                if event.detail() != gtk::gdk::NotifyType::Inferior {
+                    revealer.set_reveal_child(false);
+                }
                 glib::Propagation::Proceed
             });
         }
@@ -279,19 +284,32 @@ fn configure_webview(view: &WebView) {
         false
     });
 
-    <WebView as WebViewExt>::connect_create(&view, |_, action| {
+    <WebView as WebViewExt>::connect_create(&view, |view, action| {
         if let Some(request) = action.request()
             && let Some(uri) = request.uri()
         {
-            open_external(&uri);
+            if is_internal_uri(&uri) {
+                // Keep internal windows inside the app instead of passing them
+                // to the system browser (which would also leak the token URL).
+                if is_http_uri(&uri) {
+                    view.load_uri(&uri);
+                }
+            } else {
+                open_external(&uri);
+            }
         }
         None
     });
 
-    // Clipboard, notifications and similar permissions are part of the desktop
-    // experience. The Web UI is trusted local content, so grant them.
-    view.connect_permission_request(|_, request| {
-        request.allow();
+    // Only grant permissions to the trusted local UI; external pages never
+    // receive camera, microphone, notification or clipboard access.
+    view.connect_permission_request(|view, request| {
+        let trusted = view.uri().is_some_and(|uri| is_internal_uri(&uri));
+        if trusted {
+            request.allow();
+        } else {
+            request.deny();
+        }
         true
     });
 
@@ -302,23 +320,96 @@ fn configure_webview(view: &WebView) {
 }
 
 fn is_external_uri(uri: &str) -> bool {
-    if uri.starts_with("about:") || uri.starts_with("blob:") || uri.starts_with("data:") {
+    !is_internal_uri(uri)
+}
+
+fn is_internal_uri(uri: &str) -> bool {
+    let Some((scheme, rest)) = split_scheme(uri) else {
+        return false;
+    };
+    if scheme.eq_ignore_ascii_case("about")
+        || scheme.eq_ignore_ascii_case("blob")
+        || scheme.eq_ignore_ascii_case("data")
+    {
+        return true;
+    }
+    if !is_http_scheme(scheme) {
         return false;
     }
-    if let Some(rest) = uri.strip_prefix("http://") {
-        return !(rest.starts_with("127.0.0.1:") || rest.starts_with("localhost:"));
+    let Some(authority) = rest.strip_prefix("//") else {
+        return false;
+    };
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or("");
+    is_loopback_authority(authority)
+}
+
+fn is_http_uri(uri: &str) -> bool {
+    split_scheme(uri).is_some_and(|(scheme, _)| is_http_scheme(scheme))
+}
+
+fn is_http_scheme(scheme: &str) -> bool {
+    scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+}
+
+fn split_scheme(uri: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = uri.split_once(':')?;
+    let mut bytes = scheme.bytes();
+    if !bytes.next()?.is_ascii_alphabetic() {
+        return None;
     }
-    if let Some(rest) = uri.strip_prefix("https://") {
-        return !(rest.starts_with("127.0.0.1:") || rest.starts_with("localhost:"));
+    if !bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')) {
+        return None;
     }
-    // mailto:, file:, etc.
-    true
+    Some((scheme, rest))
+}
+
+fn is_loopback_authority(authority: &str) -> bool {
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = if let Some(after_bracket) = host_port.strip_prefix('[') {
+        let Some(end) = after_bracket.find(']') else {
+            return false;
+        };
+        let port_part = &after_bracket[end + 1..];
+        if !port_part.is_empty()
+            && !(port_part.starts_with(':')
+                && port_part.len() > 1
+                && port_part[1..].bytes().all(|b| b.is_ascii_digit()))
+        {
+            return false;
+        }
+        &host_port[..end + 2]
+    } else if let Some((host, port)) = host_port.split_once(':') {
+        if port.is_empty() || port.bytes().any(|b| !b.is_ascii_digit()) {
+            return false;
+        }
+        host
+    } else {
+        host_port
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|addr| addr.is_loopback())
 }
 
 fn open_external(uri: &str) {
+    if !is_openable_scheme(uri) {
+        eprintln!("refusing to open URI with unsupported scheme: {uri}");
+        return;
+    }
     if let Err(error) = gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>) {
         eprintln!("failed to open external URI {uri}: {error}");
     }
+}
+
+fn is_openable_scheme(uri: &str) -> bool {
+    split_scheme(uri).is_some_and(|(scheme, _)| {
+        is_http_scheme(scheme) || scheme.eq_ignore_ascii_case("mailto")
+    })
 }
 
 fn show_fatal(message: &str) -> ! {
